@@ -1,0 +1,80 @@
+esphome:
+  name: atoms3-bt-proxy
+  name_add_mac_suffix: true
+  friendly_name: AtomS3 Bluetooth Proxy
+  min_version: 2026.11.2
+  on_boot:
+    priority: -100
+    then:
+      - light.turn_on:
+          id: indicator
+          brightness: 100%
+          effect: Link and activity
+
+esp32:
+  board: m5stack-atoms3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: INFO
+
+wifi:
+  id: wlan
+
+improv_serial:
+
+api:
+  encryption:
+    key: !secret proxy_api_key
+
+bluetooth_proxy:
+  id: proxy
+  active: true
+
+globals:
+  - id: heard_advertisement
+    type: bool
+    initial_value: 'false'
+
+esp32_ble_tracker:
+  on_ble_advertise:
+    - lambda: id(heard_advertisement) = true;
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: indicator
+    internal: true
+    pin: GPIO35
+    chipset: WS2812
+    rgb_order: GRB
+    num_leds: 1
+    gamma_correct: 1.0
+    default_transition_length: 0s
+    effects:
+      - addressable_lambda:
+          name: Link and activity
+          update_interval: 40ms
+          lambda: |-
+            const uint32_t now = millis();
+            static uint32_t pulse_start = 0;
+            static bool pulsing = false;
+            const bool heard = id(heard_advertisement);
+            id(heard_advertisement) = false;
+
+            if (!id(wlan).is_connected()) {
+              pulsing = false;
+              it[0] = (now / 750U) % 2U ? Color::BLACK : Color(32, 0, 0);
+            } else if (id(proxy).get_api_connection() == nullptr) {
+              pulsing = false;
+              it[0] = Color(32, 14, 0);
+            } else {
+              if (heard && now - pulse_start >= 2000U) {
+                pulse_start = now;
+                pulsing = true;
+              }
+              if (now - pulse_start >= 120U) pulsing = false;
+              it[0] = pulsing ? Color(0, 0, 56) : Color(0, 15, 0);
+            }
